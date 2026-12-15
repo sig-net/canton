@@ -1,15 +1,15 @@
 import { type Hex } from "viem";
 import { publicKeyToAddress } from "viem/accounts";
-import { utils, constants } from "signet.js";
+import { utils, constants } from "@sig-net/signet.js";
 
-const { deriveChildPublicKey } = utils.cryptography;
+const { derivePublicKeyByPurpose, deriveAttestationPublicKey } = utils.cryptography;
 const KDF_CHAIN_ID = constants.KDF_CHAIN_IDS.CANTON;
 
-export const KEY_VERSION = 1;
-export const CANTON_RESPONSE_KEY_PATH = "canton response key";
+export const KEY_VERSION = 2;
 
 /**
- * Derive an uncompressed secp256k1 child public key from MPC root key + Canton KDF params.
+ * Derive the uncompressed secp256k1 public key the MPC signs a Canton request with.
+ * Every Canton request is bidirectional, so the key has the bidirectional purpose.
  */
 export function deriveCantonPublicKey(
   rootPubKey: string, // "04..." uncompressed secp256k1 (no 0x)
@@ -17,25 +17,31 @@ export function deriveCantonPublicKey(
   path: string,
   keyVersion = KEY_VERSION,
 ): string {
-  return deriveChildPublicKey(
-    rootPubKey as `04${string}`,
-    predecessorId,
-    path,
-    KDF_CHAIN_ID,
+  return derivePublicKeyByPurpose({
+    rootPublicKey: rootPubKey as `04${string}`,
+    purpose: constants.KEY_PURPOSES.BIDIRECTIONAL,
+    chainId: KDF_CHAIN_ID,
     keyVersion,
-  );
+    sender: predecessorId,
+    path,
+  });
 }
 
 /**
- * Derive the public key that verifies RespondBidirectionalEvent outcome signatures.
- * predecessorId is the KDF sender (operatorsHash); the path is "canton response key".
+ * Derive the public key that verifies RespondBidirectionalEvent outcome signatures:
+ * the attestation key of predecessorId (operatorsHash).
  */
 export function deriveResponseVerificationPublicKey(
   rootPubKey: string,
   predecessorId: string,
   keyVersion = KEY_VERSION,
 ): string {
-  return deriveCantonPublicKey(rootPubKey, predecessorId, CANTON_RESPONSE_KEY_PATH, keyVersion);
+  return deriveAttestationPublicKey(
+    rootPubKey as `04${string}`,
+    predecessorId,
+    KDF_CHAIN_ID,
+    keyVersion,
+  );
 }
 
 /**

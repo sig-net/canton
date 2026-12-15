@@ -27,7 +27,6 @@ export {
   deriveDepositAddress,
   deriveResponseVerificationPublicKey,
   chainIdHexToCaip2,
-  CANTON_RESPONSE_KEY_PATH,
   KEY_VERSION,
 } from "./address-derivation.js";
 

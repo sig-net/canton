@@ -4,13 +4,13 @@ ERC-20 custody on Canton, signed by an MPC network. Domain-specific consumer of 
 
 ## Templates
 
-| Template            | Signatory       | Observer       | Purpose                                                                                                                                                                                                                                   |
-| ------------------- | --------------- | -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `VaultProposal`     | `alreadySigned` | `allOperators` | Multi-party vault setup; each operator exercises `SignVault` until the set matches `allOperators`, then the choice returns the new `Vault`                                                                                                |
-| `Vault`             | `operators`     | —              | Per-deployment singleton; stores `evmVaultAddress`, `mpcResponseVerifyKey` (the **response-verification** child pubkey, derived off-ledger from the MPC root with `sender = operatorsHash` and `path = "canton response key"`), `vaultId` |
-| `PendingDeposit`    | `operators`     | `requester`    | Single-use anchor archived in `ClaimDeposit`; carries `requestId`, `evmTxParams`, and the `SignBidirectionalEvent` CID to clean up after completion                                                                                       |
-| `PendingWithdrawal` | `operators`     | `requester`    | Single-use anchor archived in `CompleteWithdrawal`; carries the original holding fields and `SignBidirectionalEvent` CID for refund-on-failure and cleanup                                                                                |
-| `Erc20Holding`      | `operators`     | `owner`        | On-ledger ERC-20 balance                                                                                                                                                                                                                  |
+| Template            | Signatory       | Observer       | Purpose                                                                                                                                                                                                                    |
+| ------------------- | --------------- | -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `VaultProposal`     | `alreadySigned` | `allOperators` | Multi-party vault setup; each operator exercises `SignVault` until the set matches `allOperators`, then the choice returns the new `Vault`                                                                                 |
+| `Vault`             | `operators`     | —              | Per-deployment singleton; stores `evmVaultAddress`, `mpcResponseVerifyKey` (the **response-verification** child pubkey, the attestation key derived off-ledger from the MPC root with `sender = operatorsHash`), `vaultId` |
+| `PendingDeposit`    | `operators`     | `requester`    | Single-use anchor archived in `ClaimDeposit`; carries `requestId`, `evmTxParams`, and the `SignBidirectionalEvent` CID to clean up after completion                                                                        |
+| `PendingWithdrawal` | `operators`     | `requester`    | Single-use anchor archived in `CompleteWithdrawal`; carries the original holding fields and `SignBidirectionalEvent` CID for refund-on-failure and cleanup                                                                 |
+| `Erc20Holding`      | `operators`     | `owner`        | On-ledger ERC-20 balance                                                                                                                                                                                                   |
 
 ## Parties
 
