@@ -83,10 +83,10 @@ You'll be given two things to integrate against.
 
 `templateId` + `contractId` identify the on-ledger `Signer`; `createdEventBlob` is the authenticated create-event payload the ledger validates the disclosure against; `synchronizerId` is the Canton synchronizer (domain) it lives on.
 
-**2. The MPC root secp256k1 public key** (uncompressed hex; the per-network values published in signet.js as [`ROOT_PUBLIC_KEYS`](https://github.com/sig-net/signet.js/blob/a301d05a1c94f3e6bbf962f123d2f18236aef510/src/constants.ts#L20) are NAJ-encoded (`secp256k1:…`) — convert with signet.js's `normalizeToUncompressedPubKey`). Derive two children off-ledger with the Canton KDF — `ε = keccak256(prefix : chainId : predecessorId : path)`, child = `rootPub + ε·G`, with `predecessorId = sender = operatorsHash`. The prefix (`"sig.network v2.0.0 epsilon derivation"`) and `canton:global` chain id are authoritative in signet.js: [`deriveChildPublicKey`](https://github.com/sig-net/signet.js/blob/a301d05a1c94f3e6bbf962f123d2f18236aef510/src/utils/cryptography.ts#L90-L122), [`KDF_CHAIN_IDS`](https://github.com/sig-net/signet.js/blob/a301d05a1c94f3e6bbf962f123d2f18236aef510/src/constants.ts#L35-L39):
+**2. The MPC root secp256k1 public key** (uncompressed hex; the per-network values published in signet.js as [`ROOT_PUBLIC_KEYS`](https://github.com/sig-net/signet.js/blob/a301d05a1c94f3e6bbf962f123d2f18236aef510/src/constants.ts#L20) are NAJ-encoded (`secp256k1:…`) — convert with signet.js's `normalizeToUncompressedPubKey`). Derive two children off-ledger with the Canton KDF at key version 2 — `ε = keccak256(prefix : 2 : purpose : chainId : predecessorId [: path])`, child = `rootPub + ε·G`, with `predecessorId = sender = operatorsHash`. The prefix (`"sig.network derivation"`), the purposes and the `canton:global` chain id are authoritative in signet.js: [`buildDerivationPath`](https://github.com/sig-net/signet.js/blob/8bdca97704ea70e6e402654fec9e83767550f553/src/utils/cryptography.ts#L132-L157), [`KDF_CHAIN_IDS`](https://github.com/sig-net/signet.js/blob/8bdca97704ea70e6e402654fec9e83767550f553/src/constants.ts#L35-L39):
 
-- The **EVM child address** (`path` = whatever you pass on `RequestSignature`; `canton-sig`'s `deriveDepositAddress` does this in one call).
-- The **response-verification pubkey** for constant `path = "canton response key"` — store this on your contract so `secp256k1WithEcdsaOnly` can verify `RespondBidirectionalEvent.signature` on-ledger. See [security checklist #4](./SECURITY.md).
+- The **EVM child address** (purpose `bidirectional`, `path` = whatever you pass on `RequestSignature`; `canton-sig`'s `deriveDepositAddress` does this in one call).
+- The **response-verification pubkey**, the attestation key (purpose `attestation`, no path) — store this on your contract so `secp256k1WithEcdsaOnly` can verify `RespondBidirectionalEvent.signature` on-ledger. See [security checklist #4](./SECURITY.md).
 
 ## Integrator lifecycle
 
@@ -126,7 +126,7 @@ nonconsuming choice MyDomainAction : (ContractId SignBidirectionalEvent, Contrac
       operators; requester
       txParams = EvmType2TxParams evmTxParams
       caip2Id
-      keyVersion = 1
+      keyVersion = 2
       path = fullPath
       algo = "ECDSA"
       dest = ""
@@ -156,10 +156,10 @@ Notes:
 
 The MPC service watches `SignBidirectionalEvent` (signatory `operators, requester, sigNetworkFA`; observer `sigNetwork`) and produces **two** Canton events for each request — but they have different roles:
 
-| Event                                 | Signed by                                                                                  | Covers                                                   | Use                                                                                                                                                                                                                  |
-| ------------------------------------- | ------------------------------------------------------------------------------------------ | -------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `SignatureRespondedEvent.signature`   | **request child** (`sender = operatorsHash`, request `path`)                               | the request-specific signing digest                      | The consumer reads it and submits the downstream-chain operation per its chain-specific flow. Its signature is typically **not** verified on-ledger (the consumer cross-checks its fields, not its ECDSA signature). |
-| `RespondBidirectionalEvent.signature` | **response-verification child** (`sender = operatorsHash`, `path = "canton response key"`) | `responseHash = keccak256(requestId ‖ serializedOutput)` | Proof of execution + outcome. The consumer verifies it on-ledger and acts on `serializedOutput`.                                                                                                                     |
+| Event                                 | Signed by                                                                     | Covers                                                   | Use                                                                                                                                                                                                                  |
+| ------------------------------------- | ----------------------------------------------------------------------------- | -------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SignatureRespondedEvent.signature`   | **request child** (`sender = operatorsHash`, request `path`)                  | the request-specific signing digest                      | The consumer reads it and submits the downstream-chain operation per its chain-specific flow. Its signature is typically **not** verified on-ledger (the consumer cross-checks its fields, not its ECDSA signature). |
+| `RespondBidirectionalEvent.signature` | **response-verification child** (attestation key of `sender = operatorsHash`) | `responseHash = keccak256(requestId ‖ serializedOutput)` | Proof of execution + outcome. The consumer verifies it on-ledger and acts on `serializedOutput`.                                                                                                                     |
 
 Both children derive from the MPC root via the Canton KDF (see [Quickstart](#quickstart) step 2). `serializedOutput` carries the ABI-encoded return data on success, or a `0xdeadbeef`-prefixed payload on failure (predicate `abiHasErrorPrefix` in `signet-abi`).
 

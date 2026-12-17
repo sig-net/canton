@@ -42,7 +42,6 @@ import {
   canActAsRight,
   canReadAsRight,
   KEY_VERSION,
-  CANTON_RESPONSE_KEY_PATH,
   type DisclosedContract,
   type CreatedEvent,
   type CantonEvmType2Params,
@@ -87,7 +86,7 @@ const N = 0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141n; /
 const ROOT_PRIV = BigInt(keccak256(Buffer.from("cn-quickstart integrator rehearsal root key"))) % N;
 const ROOT_PUB = Buffer.from(secp256k1.getPublicKey(toBytes32(ROOT_PRIV), false)).toString("hex");
 const SPKI_PREFIX = "3056301006072a8648ce3d020106052b8104000a034200";
-const EPSILON_PREFIX = "sig.network v2.0.0 epsilon derivation";
+const DERIVATION_PREFIX = "sig.network derivation";
 const KDF_CHAIN_ID = "canton:global";
 
 const VAULT_ID = "cnqs-rehearsal-vault";
@@ -99,9 +98,14 @@ function toBytes32(x: bigint): Uint8Array {
   return Uint8Array.from(Buffer.from(x.toString(16).padStart(64, "0"), "hex"));
 }
 
-/** childPriv = (rootPriv + keccak256(prefix:chainId:predecessorId:path)) mod n — mirrors signet.js. */
-function deriveChildPrivateKey(predecessorId: string, path: string): bigint {
-  const derivationPath = `${EPSILON_PREFIX}:${KDF_CHAIN_ID}:${predecessorId}:${path}`;
+/** childPriv = (rootPriv + keccak256(prefix:keyVersion:purpose:chainId:fields)) mod n — mirrors signet.js. */
+function deriveChildPrivateKey(
+  predecessorId: string,
+  purpose: "bidirectional" | "attestation",
+  path = "",
+): bigint {
+  const fields = purpose === "attestation" ? predecessorId : `${predecessorId}:${path}`;
+  const derivationPath = `${DERIVATION_PREFIX}:${KEY_VERSION}:${purpose}:${KDF_CHAIN_ID}:${fields}`;
   const eps = BigInt(keccak256(Buffer.from(derivationPath, "utf8")));
   return (ROOT_PRIV + eps) % N;
 }
@@ -299,7 +303,7 @@ async function main() {
   const operatorsHash = computeOperatorsHash(operators);
   const responsePub = deriveResponseVerificationPublicKey(ROOT_PUB, operatorsHash);
   // Self-check: public derivation (signet.js) must match our private-side derivation.
-  const responsePriv = deriveChildPrivateKey(operatorsHash, CANTON_RESPONSE_KEY_PATH);
+  const responsePriv = deriveChildPrivateKey(operatorsHash, "attestation");
   const responsePubFromPriv = Buffer.from(
     secp256k1.getPublicKey(toBytes32(responsePriv), false),
   ).toString("hex");
@@ -406,7 +410,7 @@ async function main() {
   );
   // Request leg: sign the EIP-1559 signing hash with the request child key, and
   // prove the derived signer matches the deposit address (full KDF loop check).
-  const requestPriv = deriveChildPrivateKey(operatorsHash, fullPath);
+  const requestPriv = deriveChildPrivateKey(operatorsHash, "bidirectional", fullPath);
   const signingHash = keccak256(serializeUnsignedTx(evmTxParams));
   const requestSig = signDigest(signingHash.slice(2), requestPriv);
   const parsedSig = secp256k1.Signature.fromBytes(

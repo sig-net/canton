@@ -36,7 +36,7 @@
     "@mojotech/json-type-validation": "^3.1.0",
     "@noble/curves": "^2.0.1",
     "openapi-fetch": "^0.17.0",
-    "signet.js": "0.4.1"
+    "@sig-net/signet.js": "0.7.0"
   },
   "devDependencies": {
     "@daml.js/signet-signer-v1-0.0.1": "file:./generated/model/signet-signer-v1-0.0.1",

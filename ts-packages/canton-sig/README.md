@@ -17,9 +17,10 @@ You will receive:
 
 1. The `Signer` and `Vault` contract IDs (the MPC operator hosts both).
 2. Disclosed-contract envelopes for `Signer` and `Vault` — pass them on every exercise via `disclosedContracts`. A requester is **not** a stakeholder of the `sigNetwork`-co-signed `Signer` (nor of the `sigNetworkFA`-signed fee contracts), so it cannot read them from its own ACS; it fetches the envelopes from the operator's disclosure endpoint. That endpoint (`apps/disclosure-api`) is public, read-only, and split per network (testnet: `GET https://disclosure-api.vercel.app/api/testnet`), each route returning `{ network, signer, vault, fee }`. Use its `signer` and `vault`; the `fee` blobs are a deploy-time snapshot of that network, and because `FeePriceConfig` reprices, production must resolve the fee context **live** as the fee admin (`getFeeCollectorContext`, step 4 below).
-3. The MPC **root** secp256k1 public key (uncompressed, hex). Two children are derived from it via the Canton KDF (`ε = keccak256("sig.network v2.0.0 epsilon derivation:canton:global:{operatorsHash}:{path}")`, child = `rootPub + ε·G`):
-   - The **EVM child** for the deposit / sweep address (path = `${vaultId},${requester},${userPath}` for deposits, `${vaultId},root` for the sweep). Computed via `deriveDepositAddress`.
-   - The **response-verification child** for outcome verification (KDF input `sender = operatorsHash`, constant `path = "canton response key"`, stored on `Vault.mpcResponseVerifyKey`). The Vault operator computes this when creating the Vault via `deriveResponseVerificationPublicKey` + `toSpkiPublicKey` — the integrator can recompute and assert equality before trusting the contract.
+3. The MPC **root** secp256k1 public key (uncompressed, hex). Two children are derived from it via the Canton KDF at key version 2 (`ε = keccak256("sig.network derivation:2:{purpose}:canton:global:{operatorsHash}[:{path}]")`, child = `rootPub + ε·G`):
+   - The **EVM child** (purpose `bidirectional`) for the deposit / sweep address (path = `${vaultId},${requester},${userPath}` for deposits, `${vaultId},root` for the sweep). Computed via `deriveDepositAddress`.
+   - The **response-verification child** for outcome verification (purpose `attestation`, KDF input `sender = operatorsHash` and no path, stored on `Vault.mpcResponseVerifyKey`). The Vault operator computes this when creating the Vault via `deriveResponseVerificationPublicKey` + `toSpkiPublicKey` — the integrator can recompute and assert equality before trusting the contract.
+   - `canton-sig` derives key version 2 only. To find funds at key version 1 addresses, use `signet.js` 0.4.1: `utils.cryptography.deriveChildPublicKey(rootPub, operatorsHash, path, "canton:global", 1)`, with `path = "canton response key"` for the old response key.
 
 ## Quick start (deposit round-trip)
 
@@ -131,7 +132,7 @@ const depositTx = await canton.exerciseChoice(
     signerCid,
     path: subpath,
     evmTxParams,
-    keyVersion: 1,
+    keyVersion: 2,
     algo: "ECDSA",
     dest: "",
     params: "",
@@ -201,7 +202,7 @@ Canton-format hex is bare lowercase hex, no `0x` prefix; `""` represents empty b
 
 - `sender` — the operatorsHash. Set on-ledger by `Signer.RequestSignature`; never user-supplied. Mirror it off-chain with the snippet above to verify.
 - `caip2Id` — must equal whatever the Vault used, **not** necessarily the signed chainId. The test-mode Vault hardcodes `"eip155:1"` while signing for Sepolia (`11155111`) — a workaround for test deployments; on mainnet the chain is genuinely `eip155:1`, so `chainIdHexToCaip2(evmTxParams.chainId)` matches and no hardcode is needed. Use whichever the Vault uses, or the recomputed `requestId` won't match.
-- `keyVersion` — `KEY_VERSION` (`1`).
+- `keyVersion` — `KEY_VERSION` (`2`). The MPC refuses earlier key versions.
 - `path` — what you passed in. The Vault prefixes with `${vaultId},${requester},` for deposits and uses `${vaultId},root` internally for the sweep address.
 - `algo`, `dest`, `params` — opaque; hashed into `requestId` only. Pass the same values you used on the request (in-repo consumers use `"ECDSA"` / `""` / `""`).
 
@@ -219,19 +220,18 @@ Pure helpers: `canActAsRight(party)`, `canReadAsRight(party)`.
 
 ### Crypto / KDF
 
-| Export                                                                              | Purpose                                                                                                                               |
-| ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| `computeRequestId(sender, txParams, caip2Id, keyVersion, path, algo, dest, params)` | Mirror of `RequestId.computeRequestId` — returns `0x`-prefixed `Hex`                                                                  |
-| `computeResponseHash(requestId, mpcOutput)`                                         | `keccak256(requestId ‖ output)`                                                                                                       |
-| `hashEvmType2Params(p)`                                                             | Per-tx-type field hash used inside `requestId`                                                                                        |
-| `deriveCantonPublicKey(rootPubKey, predecessorId, path, keyVersion = 1)`            | Child secp256k1 public key from the Canton KDF                                                                                        |
-| `deriveDepositAddress(rootPubKey, predecessorId, path, keyVersion = 1)`             | Child EVM address from MPC root pubkey                                                                                                |
-| `deriveResponseVerificationPublicKey(rootPubKey, predecessorId, keyVersion = 1)`    | Child pubkey for `RespondBidirectionalEvent.signature` verification (`predecessorId = operatorsHash`, `path = "canton response key"`) |
-| `toSpkiPublicKey(uncompressedPubKey)`                                               | SPKI envelope. Wrap the response-verification child pubkey before storing as `Vault.mpcResponseVerifyKey`.                            |
-| `derivePublicKey(privateKey)`                                                       | Uncompressed pubkey hex (no `0x`)                                                                                                     |
-| `chainIdHexToCaip2(chainIdHex)`                                                     | Canton-format chainId hex → `"eip155:<decimal>"`                                                                                      |
-| `CANTON_RESPONSE_KEY_PATH`                                                          | Constant response-verification key path (`"canton response key"`)                                                                     |
-| `KEY_VERSION`                                                                       | `1`                                                                                                                                   |
+| Export                                                                              | Purpose                                                                                                    |
+| ----------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `computeRequestId(sender, txParams, caip2Id, keyVersion, path, algo, dest, params)` | Mirror of `RequestId.computeRequestId` — returns `0x`-prefixed `Hex`                                       |
+| `computeResponseHash(requestId, mpcOutput)`                                         | `keccak256(requestId ‖ output)`                                                                            |
+| `hashEvmType2Params(p)`                                                             | Per-tx-type field hash used inside `requestId`                                                             |
+| `deriveCantonPublicKey(rootPubKey, predecessorId, path)`                            | Child secp256k1 public key from the Canton KDF (purpose `bidirectional`)                                   |
+| `deriveDepositAddress(rootPubKey, predecessorId, path)`                             | Child EVM address from MPC root pubkey                                                                     |
+| `deriveResponseVerificationPublicKey(rootPubKey, predecessorId)`                    | Attestation key of `predecessorId = operatorsHash`, which verifies `RespondBidirectionalEvent.signature`   |
+| `toSpkiPublicKey(uncompressedPubKey)`                                               | SPKI envelope. Wrap the response-verification child pubkey before storing as `Vault.mpcResponseVerifyKey`. |
+| `derivePublicKey(privateKey)`                                                       | Uncompressed pubkey hex (no `0x`)                                                                          |
+| `chainIdHexToCaip2(chainIdHex)`                                                     | Canton-format chainId hex → `"eip155:<decimal>"`                                                           |
+| `KEY_VERSION`                                                                       | `2`                                                                                                        |
 
 ### EVM tx
 
