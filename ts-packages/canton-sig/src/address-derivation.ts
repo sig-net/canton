@@ -15,13 +15,12 @@ export function deriveCantonPublicKey(
   rootPubKey: string, // "04..." uncompressed secp256k1 (no 0x)
   predecessorId: string,
   path: string,
-  keyVersion = KEY_VERSION,
 ): string {
   return derivePublicKeyByPurpose({
     rootPublicKey: rootPubKey as `04${string}`,
     purpose: constants.KEY_PURPOSES.BIDIRECTIONAL,
     chainId: KDF_CHAIN_ID,
-    keyVersion,
+    keyVersion: KEY_VERSION,
     sender: predecessorId,
     path,
   });
@@ -34,13 +33,12 @@ export function deriveCantonPublicKey(
 export function deriveResponseVerificationPublicKey(
   rootPubKey: string,
   predecessorId: string,
-  keyVersion = KEY_VERSION,
 ): string {
   return deriveAttestationPublicKey(
     rootPubKey as `04${string}`,
     predecessorId,
     KDF_CHAIN_ID,
-    keyVersion,
+    KEY_VERSION,
   );
 }
 
@@ -52,9 +50,8 @@ export function deriveDepositAddress(
   rootPubKey: string, // "04..." uncompressed secp256k1 (no 0x)
   predecessorId: string,
   path: string,
-  keyVersion = KEY_VERSION,
 ): Hex {
-  const childPubKey = deriveCantonPublicKey(rootPubKey, predecessorId, path, keyVersion);
+  const childPubKey = deriveCantonPublicKey(rootPubKey, predecessorId, path);
   return publicKeyToAddress(`0x${childPubKey}`);
 }
 
